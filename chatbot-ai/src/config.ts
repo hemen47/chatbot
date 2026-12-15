@@ -12,7 +12,7 @@ const schema = z
     LOG_LEVEL: z.string().default('info'),
     AI_PROVIDER: z.enum(['mock', 'openrouter']).default('mock'),
     OPENROUTER_API_KEY: z.string().optional(),
-    OPENROUTER_MODEL: z.string().default('meta-llama/llama-3.3-70b-instruct:free'),
+    OPENROUTER_MODEL: z.string().default('meta/muse-ember-1.1:free'),
     OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
     OPENROUTER_TIMEOUT_MS: z.coerce.number().int().positive().default(25_000),
     /** Latency of the mock provider, so "pending" is visible in the UI. */

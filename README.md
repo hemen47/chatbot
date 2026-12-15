@@ -113,13 +113,18 @@ following in `.env` (Docker) or in `chatbot-ai/.env` (local):
 ```
 AI_PROVIDER=openrouter
 OPENROUTER_API_KEY=sk-or-...
-OPENROUTER_MODEL=meta-llama/llama-3.3-70b-instruct:free
+OPENROUTER_MODEL=meta/muse-ember-1.1:free
 ```
 
 Use any model id ending in `:free`. The service refuses to start with
 `AI_PROVIDER=openrouter` and no key. OpenRouter 429 and 5xx responses map to retryable
 errors; 4xx responses such as a bad key or an unknown model fail fast. The directives
 above still apply.
+
+The list of free models changes, and popular ones are often rate-limited (429). If replies
+fail with `UPSTREAM_REJECTED` (model no longer free) or keep hitting `RATE_LIMITED`, pick
+another id from `https://openrouter.ai/api/v1/models` (filter on `:free`), then run
+`docker compose up -d ai`.
 
 ## API
 
