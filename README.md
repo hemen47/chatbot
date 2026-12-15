@@ -6,7 +6,7 @@ The focus is on correctness under concurrency and failure, not on features or UI
 | Service | Stack | Port | Role |
 |---|---|---|---|
 | `chatbot-front` | Next.js 16 (App Router), TypeScript | 3791 (Docker), 3792 (local dev) | UI |
-| `chatbot-back` | NestJS 12, TypeORM (migrations), PostgreSQL | 4791 (Docker), 4792 (local dev) | API + background AI worker |
+| `chatbot-back` | NestJS 12, TypeORM (migrations), pg-boss (job queue), PostgreSQL | 4791 (Docker), 4792 (local dev) | API + background AI worker |
 | `chatbot-ai` | Fastify 5, TypeScript | 4001 | Separate AI service (mock or OpenRouter) |
 
 Design, data model, concurrency and failure handling: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
@@ -62,7 +62,7 @@ Docker stack (3791 / 4791). Open http://localhost:3792.
 
 | Service | Command | What it does |
 |---|---|---|
-| back | `pnpm migrate` | Apply pending migrations (`pnpm migrate:revert` undoes the last one) |
+| back | `pnpm migrate` | Apply pending migrations, then install or upgrade the pg-boss schema (`pnpm migrate:revert` undoes the last migration) |
 | back | `pnpm seed` | Create the seed user if missing (safe to run repeatedly) |
 | back | `pnpm start:dev` | API + worker with watch mode |
 | back | `pnpm build`, `pnpm migrate:prod`, `pnpm seed:prod` | Compiled variants, as used in Docker |
@@ -83,7 +83,7 @@ Start a message with a directive. It works with both providers:
 |---|---|
 | *(none)* | Normal reply. With the mock, `Echo #<n>: <your text>`. |
 | `[slow]` | Reply after `AI_SLOW_MS` (default 5 s). The spinner stays meanwhile. |
-| `[fail-once]` | The first attempt fails with 503; the worker retries with the same `requestId` and it succeeds. |
+| `[fail-once]` | The first attempt fails with 503; pg-boss retries the job (same `requestId`) and it succeeds. |
 | `[fail]` | Every attempt fails with 503. After `AI_MAX_ATTEMPTS` the reply shows **failed** with a Retry button. |
 | `[timeout]` | The AI service hangs for `AI_HANG_MS` (60 s), longer than the backend's `AI_REQUEST_TIMEOUT_MS`, so the call times out and is retried. |
 
@@ -139,29 +139,37 @@ resources return 404.
 | POST | `/conversations` | `{ title? }` |
 | GET | `/conversations/:id/messages?afterSeq=&limit=` | Ordered by `seq` |
 | POST | `/conversations/:id/messages` | `{ clientMessageId: uuid, content }` -> `{ message, reply }`. 201 new, 200 replay, 409 key reused with other content |
-| POST | `/messages/:id/retry` | 202. Requeues a failed assistant reply (same message, same job) |
+| POST | `/messages/:id/retry` | 202. Puts a failed assistant reply back to pending and enqueues one job for it (same message row, same AI `requestId`) |
 | GET | `/health` | DB check |
 
 ## Manual verification
 
-These were run against real Postgres:
+These were run against real Postgres, with the pg-boss queue:
 
-- Migrations on an empty database; seed run twice (second run: "already exists").
+- Migrations on an empty database (our tables + the `pgboss` schema); seed run twice
+  (second run: "already exists"). On an existing database, `DropAiJobs` replaced the
+  old queue table.
 - 3 concurrent sends with the same `clientMessageId`: one 201, two 200; same key with
   other content: 409.
 - 8 concurrent sends with mixed directives: seq 1 to 18 contiguous; every user message
-  has exactly one reply; `[fail-once]` completed on attempt 2; `[fail]` ended `failed`
-  after 4 attempts.
-- Retry endpoint: failed -> pending (202); repeating it while pending is a no-op; a
-  completed reply or a user message gives 409; the message count is unchanged.
-- AI service killed: send returned 201; the reply failed after 4 attempts. AI restarted +
-  Retry: the same row completed.
-- Backend killed mid-call (`[slow]`): after restart the stale job was recovered and
-  completed on attempt 2.
+  has exactly one reply; one pg-boss job per exchange; the worker logs show the jobs
+  of the conversation ran strictly one after another; `[fail-once]` completed on attempt
+  2; `[fail]` ended `failed` after 4 attempts.
+- Retry endpoint: failed -> pending (202) with exactly one new job; repeating it while
+  pending is a no-op; a completed reply or a user message gives 409; the message count
+  is unchanged.
+- AI service killed: send returned 201 and the reply stayed pending during retries;
+  after the AI restarted, the same row completed.
+- Backend killed mid-call (`[slow]`): pg-boss expired the job and retried it; the reply
+  completed on attempt 2, and the next message in the conversation followed in order.
+- Backend killed on the **last** attempt (`AI_MAX_ATTEMPTS=1`): the job went to the
+  dead-letter queue, the reply became `failed` ("the worker lost the job"), the
+  conversation was unblocked (the next message completed), and Retry recovered it.
 - UI: A `[slow]`, B `[fail-once]`, C, D `[fail]` sent quickly; correct order; D failed and
   Retry put it back to pending.
 
-With Docker (`docker compose up --build` on a fresh volume), everything came up healthy:
+With Docker (`docker compose up --build` on a fresh volume), everything came up healthy
+(re-checked after the pg-boss switch, including OpenRouter with `[slow]` and `[fail-once]`):
 migrations and seed ran on first start, and a restart printed "No pending migrations" and
 "already exists". The API checks above gave the same results against the containers.
 With `ai` stopped, sends still returned 201, and after `ai` started again the pending
@@ -170,5 +178,5 @@ replies completed. The UI A/B/C check also passed through the frontend container
 ## Tools used
 
 - **Claude Code** (AI coding assistant) helped write the code and the docs.
-- Libraries: NestJS, TypeORM + `pg`, `@nestjs/jwt`, `bcryptjs`, `class-validator`,
-  `zod` (config and the AI contract), Fastify, Next.js.
+- Libraries: NestJS, TypeORM + `pg`, pg-boss (Postgres job queue), `@nestjs/jwt`,
+  `bcryptjs`, `class-validator`, `zod` (config and the AI contract), Fastify, Next.js.

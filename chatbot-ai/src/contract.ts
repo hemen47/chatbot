@@ -9,7 +9,7 @@ import { z } from 'zod';
  *   4xx/5xx -> ErrorResponse; `retryable` tells the caller whether to retry.
  */
 export const completionRequestSchema = z.object({
-  /** Idempotency key. The backend uses its ai_jobs.id, stable across retries. */
+  /** Idempotency key. The backend sends the assistant message id, stable across retries. */
   requestId: z.string().min(1).max(100),
   conversationId: z.string().min(1).max(100),
   messages: z

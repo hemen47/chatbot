@@ -11,7 +11,7 @@ export interface AiChatMessage {
 }
 
 export interface AiCompletionRequest {
-  /** Idempotency key: the ai_jobs.id, stable across retries. */
+  /** Idempotency key: the assistant message id, stable across all attempts and manual retries. */
   requestId: string;
   conversationId: string;
   messages: AiChatMessage[];

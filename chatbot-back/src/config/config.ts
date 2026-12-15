@@ -25,22 +25,24 @@ const schema = z
     AI_CONTEXT_MESSAGES: z.coerce.number().int().min(1).max(200).default(20),
 
     WORKER_ENABLED: bool.default(true),
-    /** Parallel jobs per backend instance (always max one per conversation). */
+    /** Jobs processed in parallel per backend instance (always max one per conversation). */
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
-    WORKER_POLL_MS: z.coerce.number().int().positive().default(500),
-    /** A job in `processing` longer than this is considered abandoned. */
-    JOB_LEASE_MS: z.coerce.number().int().positive().optional(),
-    RETRY_BASE_MS: z.coerce.number().int().positive().default(1_000),
-    RETRY_MAX_MS: z.coerce.number().int().positive().default(30_000),
+    /** How often an idle worker polls pg-boss for jobs (min 500). */
+    WORKER_POLL_MS: z.coerce.number().int().min(500).default(500),
+    /** A job active longer than this is considered abandoned; pg-boss retries it. */
+    JOB_EXPIRE_SEC: z.coerce.number().int().positive().optional(),
+    /** First retry delay; pg-boss doubles it per retry, with jitter. */
+    RETRY_DELAY_SEC: z.coerce.number().int().positive().default(1),
+    RETRY_DELAY_MAX_SEC: z.coerce.number().int().positive().default(30),
   })
   .transform((c) => ({
     ...c,
-    // Default lease: the AI timeout plus a margin for DB work.
-    JOB_LEASE_MS: c.JOB_LEASE_MS ?? c.AI_REQUEST_TIMEOUT_MS + 15_000,
+    // Default: the AI timeout plus a margin for DB work.
+    JOB_EXPIRE_SEC: c.JOB_EXPIRE_SEC ?? Math.ceil(c.AI_REQUEST_TIMEOUT_MS / 1000) + 15,
   }))
-  .refine((c) => c.JOB_LEASE_MS > c.AI_REQUEST_TIMEOUT_MS, {
-    message: 'JOB_LEASE_MS must be greater than AI_REQUEST_TIMEOUT_MS',
-    path: ['JOB_LEASE_MS'],
+  .refine((c) => c.JOB_EXPIRE_SEC * 1000 > c.AI_REQUEST_TIMEOUT_MS, {
+    message: 'JOB_EXPIRE_SEC must be longer than AI_REQUEST_TIMEOUT_MS',
+    path: ['JOB_EXPIRE_SEC'],
   });
 
 export type AppConfig = z.infer<typeof schema>;

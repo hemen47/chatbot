@@ -1,8 +1,7 @@
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AiJobsRepository } from '../ai-jobs/ai-jobs.repository.js';
+import { AiQueueService } from '../ai-queue/ai-queue.service.js';
 import { MessageRole, MessageStatus } from '../common/constants.js';
-import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { type Db, sql, sqlOne } from '../database/sql.js';
 import type { SendMessageDto } from './dto/send-message.dto.js';
@@ -24,8 +23,7 @@ export class MessagesService {
   constructor(
     private readonly db: DataSource,
     private readonly conversations: ConversationsService,
-    private readonly jobs: AiJobsRepository,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly queue: AiQueueService,
   ) {}
 
   /** Ordered by seq; uses the (conversation_id, seq) unique index. */
@@ -45,7 +43,7 @@ export class MessagesService {
    *      sends to this conversation; other conversations are not affected)
    *   2. insert the user message at seq N-1 (ON CONFLICT on the client key)
    *   3. insert the pending assistant placeholder at seq N
-   *   4. insert the ai_jobs row (outbox)
+   *   4. enqueue the pg-boss job (outbox: same transaction)
    * Order = the order in which sends take the lock, i.e. commit order. The
    * seq of a rolled-back send is never used, so seqs have no gaps.
    *
@@ -90,14 +88,8 @@ export class MessagesService {
         );
         if (!reply) throw new Error('INSERT ... RETURNING returned no row');
 
-        await this.jobs.enqueue(tx, {
-          conversationId,
-          userMessageId: message.id,
-          assistantMessageId: reply.id,
-          seq: message.seq,
-          maxAttempts: this.config.AI_MAX_ATTEMPTS,
-        });
-        return { message, reply };
+        const jobId = await this.queue.enqueueInTx(tx, conversationId);
+        return { message, reply, jobId };
       });
 
       this.logger.log({
@@ -105,9 +97,10 @@ export class MessagesService {
         conversationId,
         messageId: exchange.message.id,
         replyId: exchange.reply.id,
+        jobId: exchange.jobId,
         seq: exchange.message.seq,
       });
-      return { created: true, exchange };
+      return { created: true, exchange: { message: exchange.message, reply: exchange.reply } };
     } catch (err) {
       if (!(err instanceof DuplicateSendError)) throw err;
       const winner = await this.findExchange(this.db, conversationId, dto.clientMessageId);
@@ -117,9 +110,10 @@ export class MessagesService {
   }
 
   /**
-   * Re-runs a failed assistant reply: same message row, same job (and AI
-   * requestId). Never creates a message. Repeating the call while the reply is
-   * pending is a no-op that returns the message.
+   * Re-runs a failed assistant reply: the same message row goes back to
+   * `pending` and one new pg-boss job is enqueued in the same transaction. The
+   * AI requestId (the reply id) stays the same. Never creates a message.
+   * Repeating the call while the reply is pending is a no-op.
    */
   async retry(userId: string, messageId: string): Promise<Message> {
     const result = await this.db.transaction(async (tx) => {
@@ -141,9 +135,6 @@ export class MessagesService {
         throw new ConflictException('Message already completed');
       }
 
-      if (!(await this.jobs.requeueFailed(tx, msg.id))) {
-        throw new Error(`No failed job for failed message ${msg.id}`);
-      }
       const updated = await sqlOne<Message>(
         tx,
         `UPDATE messages SET status = '${MessageStatus.Pending}', error = NULL, updated_at = now()
@@ -151,6 +142,7 @@ export class MessagesService {
         [msg.id],
       );
       if (!updated) throw new Error('UPDATE ... RETURNING returned no row');
+      await this.queue.enqueueInTx(tx, msg.conversationId);
       return { msg: updated, requeued: true };
     });
 
