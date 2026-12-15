@@ -1,0 +1,75 @@
+# Full stack: docker compose up --build   (reads ./.env, see .env.example)
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    # Port not published: avoids a clash with a local Postgres on 5432.
+
+  ai:
+    build: ./chatbot-ai
+    environment:
+      PORT: 4001
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      AI_SLOW_MS: ${AI_SLOW_MS:-}
+      AI_FAILURE_RATE: ${AI_FAILURE_RATE:-0}
+      AI_SLOW_RATE: ${AI_SLOW_RATE:-0}
+    ports:
+      - "4001:4001"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./chatbot-back
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Only "started", not "healthy": the backend must keep accepting
+      # messages while the AI service is down.
+      ai:
+        condition: service_started
+    environment:
+      PORT: 4000
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      SEED_USER_EMAIL: ${SEED_USER_EMAIL}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD}
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai:4001}
+      AI_REQUEST_TIMEOUT_MS: ${AI_REQUEST_TIMEOUT_MS:-}
+      AI_MAX_ATTEMPTS: ${AI_MAX_ATTEMPTS:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      LOG_JSON: "true"
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  frontend:
+    build:
+      context: ./chatbot-front
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    depends_on:
+      - backend
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:

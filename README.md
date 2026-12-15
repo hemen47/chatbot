@@ -1,0 +1,161 @@
+# AI Conversation Platform
+
+A minimal chat platform: log in, create conversations, send messages and get AI replies.
+The focus is on correctness under concurrency and failure, not on features or UI.
+
+| Service | Stack | Port | Role |
+|---|---|---|---|
+| `chatbot-front` | Next.js 16 (App Router), TypeScript | 3000 | UI |
+| `chatbot-back` | NestJS 12, TypeORM (migrations), PostgreSQL | 4000 | API + background AI worker |
+| `chatbot-ai` | Fastify 5, TypeScript | 4001 | Separate AI service (mock or OpenRouter) |
+
+Design, data model, concurrency and failure handling: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+
+## Prerequisites
+
+- Node.js 24+ and pnpm 11 (`corepack enable`)
+- PostgreSQL 16+ running locally (for local dev; tested with 18)
+- Docker Desktop with Compose v2 (for the full-stack run)
+
+## Run with Docker
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
+
+Open http://localhost:3000 and log in as `demo@example.com` / `demo-password`
+(`SEED_USER_EMAIL` / `SEED_USER_PASSWORD` in `.env`). On start, the backend runs the
+migrations and the seed. Both are idempotent, so restarts are safe. Postgres data is
+kept in the `pgdata` volume. To reset it, run `docker compose down -v`.
+
+`NEXT_PUBLIC_API_URL` is baked into the frontend at build time. After you change it, run
+`docker compose build frontend`.
+
+## Local development (Windows + local Postgres)
+
+Each service reads its own `.env` (copied from its `.env.example`). Create the database
+once, then run each service in its own terminal:
+
+```powershell
+psql -U postgres -c "CREATE DATABASE chatbot"
+```
+
+```powershell
+cd chatbot-ai; Copy-Item .env.example .env; pnpm install; pnpm start:dev
+```
+
+```powershell
+cd chatbot-back; Copy-Item .env.example .env; pnpm install; pnpm migrate; pnpm seed; pnpm start:dev
+```
+
+```powershell
+cd chatbot-front; Copy-Item .env.example .env.local; pnpm install; pnpm dev
+```
+
+Edit `DATABASE_URL` in `chatbot-back/.env` to match your local Postgres user and
+password.
+
+### Scripts
+
+| Service | Command | What it does |
+|---|---|---|
+| back | `pnpm migrate` | Apply pending migrations (`pnpm migrate:revert` undoes the last one) |
+| back | `pnpm seed` | Create the seed user if missing (safe to run repeatedly) |
+| back | `pnpm start:dev` | API + worker with watch mode |
+| back | `pnpm build`, `pnpm migrate:prod`, `pnpm seed:prod` | Compiled variants, as used in Docker |
+| ai | `pnpm start:dev` | AI service with watch mode |
+| front | `pnpm dev` | Next.js dev server |
+
+### Tests
+
+There are no automated tests yet: they were deliberately left out of this iteration.
+The planned set is listed in [ARCHITECTURE.md, section 9](docs/ARCHITECTURE.md#9-incomplete--next).
+The guarantees were checked by hand; see "Manual verification" below.
+
+## Demo: success, slow and failure
+
+Start a message with a directive. It works with both providers:
+
+| Prefix | Behaviour |
+|---|---|
+| *(none)* | Normal reply. With the mock, `Echo #<n>: <your text>`. |
+| `[slow]` | Reply after `AI_SLOW_MS` (default 5 s). The spinner stays meanwhile. |
+| `[fail-once]` | The first attempt fails with 503; the worker retries with the same `requestId` and it succeeds. |
+| `[fail]` | Every attempt fails with 503. After `AI_MAX_ATTEMPTS` the reply shows **failed** with a Retry button. |
+| `[timeout]` | The AI service hangs for `AI_HANG_MS` (60 s), longer than the backend's `AI_REQUEST_TIMEOUT_MS`, so the call times out and is retried. |
+
+Suggested check: type these quickly, one after the other, without waiting:
+
+1. `[slow] A`
+2. `[fail-once] B`
+3. `C`
+
+The order is always A, reply A, B, reply B, C, reply C (seq 1 to 6). B's reply waits for
+A's, because AI jobs run one at a time per conversation. Each user message gets exactly
+one reply.
+
+**AI service down:** stop the `ai` container (`docker compose stop ai`) and send a
+message. The send still returns 201 and the reply shows "thinking…" during the retries,
+then **failed**. Start it again (`docker compose start ai`) and click **Retry**: the same
+reply row completes.
+
+**Chaos mode:** set `AI_FAILURE_RATE=0.3` and/or `AI_SLOW_RATE=0.3` for the AI service
+to make random requests fail or slow down.
+
+## Mock vs OpenRouter
+
+The default is `AI_PROVIDER=mock` (deterministic, no network). To use OpenRouter, set the
+following in `.env` (Docker) or in `chatbot-ai/.env` (local):
+
+```
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=sk-or-...
+OPENROUTER_MODEL=meta-llama/llama-3.3-70b-instruct:free
+```
+
+Use any model id ending in `:free`. The service refuses to start with
+`AI_PROVIDER=openrouter` and no key. OpenRouter 429 and 5xx responses map to retryable
+errors; 4xx responses such as a bad key or an unknown model fail fast. The directives
+above still apply.
+
+## API
+
+All routes except login and health need `Authorization: Bearer <token>`. Errors always
+have the shape `{ "error": { "code", "message", "details?" } }`. Another user's
+resources return 404.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/auth/login` | `{ email, password }` -> `{ accessToken, user }` |
+| GET | `/conversations` | Newest activity first |
+| POST | `/conversations` | `{ title? }` |
+| GET | `/conversations/:id/messages?afterSeq=&limit=` | Ordered by `seq` |
+| POST | `/conversations/:id/messages` | `{ clientMessageId: uuid, content }` -> `{ message, reply }`. 201 new, 200 replay, 409 key reused with other content |
+| POST | `/messages/:id/retry` | 202. Requeues a failed assistant reply (same message, same job) |
+| GET | `/health` | DB check |
+
+## Manual verification
+
+These were run against real Postgres:
+
+- Migrations on an empty database; seed run twice (second run: "already exists").
+- 3 concurrent sends with the same `clientMessageId`: one 201, two 200; same key with
+  other content: 409.
+- 8 concurrent sends with mixed directives: seq 1 to 18 contiguous; every user message
+  has exactly one reply; `[fail-once]` completed on attempt 2; `[fail]` ended `failed`
+  after 4 attempts.
+- Retry endpoint: failed -> pending (202); repeating it while pending is a no-op; a
+  completed reply or a user message gives 409; the message count is unchanged.
+- AI service killed: send returned 201; the reply failed after 4 attempts. AI restarted +
+  Retry: the same row completed.
+- Backend killed mid-call (`[slow]`): after restart the stale job was recovered and
+  completed on attempt 2.
+- UI: A `[slow]`, B `[fail-once]`, C, D `[fail]` sent quickly; correct order; D failed and
+  Retry put it back to pending.
+
+## Tools used
+
+- **Claude Code** (AI coding assistant) helped write the code and the docs.
+- Libraries: NestJS, TypeORM + `pg`, `@nestjs/jwt`, `bcryptjs`, `class-validator`,
+  `zod` (config and the AI contract), Fastify, Next.js.
