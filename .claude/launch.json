@@ -5,7 +5,7 @@
       "name": "frontend",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--dir", "chatbot-front", "dev"],
-      "port": 3000
+      "port": 3792
     }
   ]
 }

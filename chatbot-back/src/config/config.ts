@@ -11,11 +11,11 @@ const bool = z
 const schema = z
   .object({
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-    PORT: z.coerce.number().int().positive().default(4000),
+    PORT: z.coerce.number().int().positive().default(4792),
     DATABASE_URL: z.string().url(),
     JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
     JWT_EXPIRES_IN_SEC: z.coerce.number().int().positive().default(12 * 3600),
-    CORS_ORIGIN: z.string().default('http://localhost:3000'),
+    CORS_ORIGIN: z.string().default('http://localhost:3792'),
     LOG_JSON: bool.default(false),
 
     AI_SERVICE_URL: z.string().url(),

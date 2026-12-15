@@ -5,8 +5,8 @@ The focus is on correctness under concurrency and failure, not on features or UI
 
 | Service | Stack | Port | Role |
 |---|---|---|---|
-| `chatbot-front` | Next.js 16 (App Router), TypeScript | 3000 | UI |
-| `chatbot-back` | NestJS 12, TypeORM (migrations), PostgreSQL | 4000 | API + background AI worker |
+| `chatbot-front` | Next.js 16 (App Router), TypeScript | 3791 (Docker), 3792 (local dev) | UI |
+| `chatbot-back` | NestJS 12, TypeORM (migrations), PostgreSQL | 4791 (Docker), 4792 (local dev) | API + background AI worker |
 | `chatbot-ai` | Fastify 5, TypeScript | 4001 | Separate AI service (mock or OpenRouter) |
 
 Design, data model, concurrency and failure handling: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
@@ -24,8 +24,9 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
-Open http://localhost:3000 and log in as `demo@example.com` / `demo-password`
-(`SEED_USER_EMAIL` / `SEED_USER_PASSWORD` in `.env`). On start, the backend runs the
+Open http://localhost:3791 and log in with `SEED_USER_EMAIL` / `SEED_USER_PASSWORD` from
+`.env` (`demo@example.com` / `demo-password` in `.env.example`). Host ports are set by
+`FRONTEND_PORT` / `BACKEND_PORT`; keep `CORS_ORIGIN` and `NEXT_PUBLIC_API_URL` in line with them. On start, the backend runs the
 migrations and the seed. Both are idempotent, so restarts are safe. Postgres data is
 kept in the `pgdata` volume. To reset it, run `docker compose down -v`.
 
@@ -54,7 +55,8 @@ cd chatbot-front; Copy-Item .env.example .env.local; pnpm install; pnpm dev
 ```
 
 Edit `DATABASE_URL` in `chatbot-back/.env` to match your local Postgres user and
-password.
+password. Local dev uses ports 3792 (front) and 4792 (back), so it can run next to the
+Docker stack (3791 / 4791). Open http://localhost:3792.
 
 ### Scripts
 

@@ -51,10 +51,11 @@ services:
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai:4001}
       AI_REQUEST_TIMEOUT_MS: ${AI_REQUEST_TIMEOUT_MS:-}
       AI_MAX_ATTEMPTS: ${AI_MAX_ATTEMPTS:-}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3791}
       LOG_JSON: "true"
     ports:
-      - "4000:4000"
+      # Host port is configurable; 4000 inside the container.
+      - "${BACKEND_PORT:-4791}:4000"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
       interval: 5s
@@ -65,11 +66,12 @@ services:
     build:
       context: ./chatbot-front
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4791}
     depends_on:
       - backend
     ports:
-      - "3000:3000"
+      # Host port is configurable; 3000 inside the container.
+      - "${FRONTEND_PORT:-3791}:3000"
 
 volumes:
   pgdata:

@@ -1,7 +1,7 @@
 import { clearToken, getToken } from "./auth";
 import type { Conversation, LoginResult, Message, MessageExchange } from "./types";
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4792";
 
 export class ApiError extends Error {
   constructor(
