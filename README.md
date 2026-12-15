@@ -154,6 +154,9 @@ These were run against real Postgres:
 - UI: A `[slow]`, B `[fail-once]`, C, D `[fail]` sent quickly; correct order; D failed and
   Retry put it back to pending.
 
+Not verified yet: `docker compose up --build`. The Docker files exist, but they have not
+been run (see ARCHITECTURE.md, section 9).
+
 ## Tools used
 
 - **Claude Code** (AI coding assistant) helped write the code and the docs.

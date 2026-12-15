@@ -279,6 +279,10 @@ always gap-free, and matches what the user sees after each send returns.
   integration tests on a test database for concurrent sends (contiguous seq), concurrent
   duplicates (one message, one job, one reply), `[fail-once]` recovery, permanent
   failure + retry endpoint, and a late duplicate completion.
+- **`docker compose up --build` has not been verified end to end.** The Dockerfiles and
+  compose file were written but not run (the Docker engine was unavailable on the
+  development machine). Each service was built and run outside Docker, and the frontend
+  `standalone` build succeeded. Next: run compose and repeat the manual checks.
 - **Auth is minimal.** One seeded user, no refresh tokens, the JWT is kept in
   `localStorage`. Production would use httpOnly cookies, refresh and logout revocation.
 - **No pagination in the UI** for long histories (the API supports `afterSeq` + `limit`).
