@@ -154,8 +154,11 @@ These were run against real Postgres:
 - UI: A `[slow]`, B `[fail-once]`, C, D `[fail]` sent quickly; correct order; D failed and
   Retry put it back to pending.
 
-Not verified yet: `docker compose up --build`. The Docker files exist, but they have not
-been run (see ARCHITECTURE.md, section 9).
+With Docker (`docker compose up --build` on a fresh volume), everything came up healthy:
+migrations and seed ran on first start, and a restart printed "No pending migrations" and
+"already exists". The API checks above gave the same results against the containers.
+With `ai` stopped, sends still returned 201, and after `ai` started again the pending
+replies completed. The UI A/B/C check also passed through the frontend container.
 
 ## Tools used
 
