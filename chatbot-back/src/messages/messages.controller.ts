@@ -55,4 +55,14 @@ export class MessagesController {
   ): Promise<Message> {
     return this.messages.retry(user.id, messageId);
   }
+
+  /** 202: a new answer for the latest reply is queued; poll the conversation for it. */
+  @Post('messages/:messageId/regenerate')
+  @HttpCode(202)
+  regenerate(
+    @CurrentUser() user: AuthUser,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+  ): Promise<Message> {
+    return this.messages.regenerate(user.id, messageId);
+  }
 }

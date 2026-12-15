@@ -1,65 +1,38 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
-import { clearToken, getToken } from "@/lib/auth";
-import type { Conversation } from "@/lib/types";
+import { motion } from "motion/react";
+import { useRef } from "react";
+import { ChatHeader } from "@/components/chat/chat-header";
+import { Composer, type ComposerHandle } from "@/components/chat/composer";
+import { Hero } from "@/components/chat/hero";
+import { Suggestions } from "@/components/chat/suggestions";
+import { Aurora } from "@/components/ui/aurora";
+import { useChatStore } from "@/lib/chat-store";
 
-export default function ConversationsPage() {
-  const router = useRouter();
-  const [conversations, setConversations] = useState<Conversation[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
-      return;
-    }
-    api.listConversations().then(setConversations, (e: Error) => setError(e.message));
-  }, [router]);
-
-  async function create() {
-    setCreating(true);
-    try {
-      const c = await api.createConversation();
-      router.push(`/conversations/${c.id}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not create conversation");
-      setCreating(false);
-    }
-  }
-
-  function logout() {
-    clearToken();
-    router.replace("/login");
-  }
+/** New chat: the conversation is created when the first message is sent. */
+export default function NewChatPage() {
+  const { startConversation } = useChatStore();
+  const composer = useRef<ComposerHandle>(null);
 
   return (
-    <div className="stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h1>Conversations</h1>
-        <div className="row">
-          <button onClick={create} disabled={creating}>New conversation</button>
-          <button className="secondary" onClick={logout}>Log out</button>
+    <div className="relative flex h-full flex-col overflow-hidden">
+      <Aurora intensity={0.9} />
+      <ChatHeader />
+      <div className="scroll-area relative flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-8">
+        <div className="w-full max-w-2xl">
+          <Hero />
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1, type: "spring", stiffness: 260, damping: 28 }}
+            className="mt-9"
+          >
+            <Composer ref={composer} autoFocus onSend={(text) => void startConversation(text)} />
+          </motion.div>
+          <div className="mt-6">
+            <Suggestions onPick={(p) => composer.current?.setValue(p)} />
+          </div>
         </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {conversations === null && !error && <p className="muted">Loading…</p>}
-      {conversations?.length === 0 && <p className="muted">No conversations yet.</p>}
-      <div className="stack list">
-        {conversations?.map((c) => (
-          <Link key={c.id} href={`/conversations/${c.id}`}>
-            <div className="card">
-              <div>{c.title}</div>
-              <div className="muted">
-                {c.lastSeq / 2} messages · updated {new Date(c.updatedAt).toLocaleString()}
-              </div>
-            </div>
-          </Link>
-        ))}
       </div>
     </div>
   );

@@ -88,10 +88,12 @@ export class AiWorker implements OnApplicationBootstrap {
         reply.seq,
         this.config.AI_CONTEXT_MESSAGES,
       );
-      // requestId = reply id: the same for every attempt and every manual
-      // retry, so the AI service can deduplicate.
+      // requestId = reply id (+ generation after a regenerate): the same for
+      // every attempt and every manual retry, so the AI service can
+      // deduplicate, but new for each regenerate.
+      const requestId = reply.generation > 0 ? `${reply.id}:${reply.generation}` : reply.id;
       const result = await this.ai.complete(
-        { requestId: reply.id, conversationId, messages },
+        { requestId, conversationId, messages },
         job.signal,
       );
       const applied = await this.replies.complete(reply.id, result.content);

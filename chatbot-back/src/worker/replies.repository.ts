@@ -8,6 +8,8 @@ export interface PendingReply {
   /** The assistant placeholder. Also the AI requestId: stable across all attempts. */
   id: string;
   seq: number;
+  /** Bumped by each regenerate; part of the AI requestId when > 0. */
+  generation: number;
 }
 
 /** The worker's reads and writes on messages. Every write is conditional on `pending`. */
@@ -19,7 +21,7 @@ export class RepliesRepository {
   findNextPending(conversationId: string): Promise<PendingReply | null> {
     return sqlOne<PendingReply>(
       this.db,
-      `SELECT id, seq FROM messages
+      `SELECT id, seq, generation FROM messages
        WHERE conversation_id = $1 AND role = '${MessageRole.Assistant}'
          AND status = '${MessageStatus.Pending}'
        ORDER BY seq LIMIT 1`,

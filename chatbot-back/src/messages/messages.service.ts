@@ -2,10 +2,24 @@ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestj
 import { DataSource } from 'typeorm';
 import { AiQueueService } from '../ai-queue/ai-queue.service.js';
 import { MessageRole, MessageStatus } from '../common/constants.js';
-import { ConversationsService } from '../conversations/conversations.service.js';
+import { ConversationsService, DEFAULT_TITLE } from '../conversations/conversations.service.js';
 import { type Db, sql, sqlOne } from '../database/sql.js';
 import type { SendMessageDto } from './dto/send-message.dto.js';
 import { MESSAGE_COLUMNS, type Message, type MessageExchange, messageColumns } from './message.types.js';
+
+const TITLE_MAX = 60;
+
+/** A conversation title from its first message: directives, code and markdown marks dropped, one line, short. */
+export function titleFrom(content: string): string {
+  const text = content
+    .replace(/^\s*(\[[a-z-]+\]\s*)+/i, '')
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/[*_`#>~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return DEFAULT_TITLE;
+  return text.length > TITLE_MAX ? `${text.slice(0, TITLE_MAX - 1).trimEnd()}…` : text;
+}
 
 /** Thrown inside the send transaction to roll it back on a duplicate key. */
 class DuplicateSendError extends Error {}
@@ -59,11 +73,14 @@ export class MessagesService {
 
     try {
       const exchange = await this.db.transaction(async (tx) => {
+        // The first message also names a conversation that still has the
+        // default title (SET sees the old last_seq).
         const conv = await sqlOne<{ lastSeq: number }>(
           tx,
-          `UPDATE conversations SET last_seq = last_seq + 2, updated_at = now()
+          `UPDATE conversations SET last_seq = last_seq + 2, updated_at = now(),
+             title = CASE WHEN last_seq = 0 AND title = $3 THEN $4 ELSE title END
            WHERE id = $1 AND user_id = $2 RETURNING last_seq AS "lastSeq"`,
-          [conversationId, userId],
+          [conversationId, userId, DEFAULT_TITLE, titleFrom(dto.content)],
         );
         if (!conv) throw new NotFoundException('Conversation not found');
 
@@ -149,6 +166,74 @@ export class MessagesService {
     if (result.requeued) {
       this.logger.log({
         msg: 'reply requeued by user',
+        conversationId: result.msg.conversationId,
+        messageId: result.msg.id,
+      });
+    }
+    return result.msg;
+  }
+
+  /**
+   * Asks for a new answer to the LAST exchange of a conversation: the
+   * completed reply goes back to `pending` with its content cleared and its
+   * generation bumped (so the AI requestId changes), and one job is enqueued
+   * in the same transaction. Only the latest reply can be regenerated: an
+   * older one is context for the replies after it.
+   *
+   * Locks the conversation row first, like a send, so no message can be
+   * accepted between the "is it the latest" check and the update.
+   * Pending: no-op. Failed: use retry instead (409).
+   */
+  async regenerate(userId: string, messageId: string): Promise<Message> {
+    const result = await this.db.transaction(async (tx) => {
+      const target = await sqlOne<{ conversationId: string }>(
+        tx,
+        `SELECT m.conversation_id AS "conversationId" FROM messages m
+         JOIN conversations c ON c.id = m.conversation_id
+         WHERE m.id = $1 AND c.user_id = $2`,
+        [messageId, userId],
+      );
+      if (!target) throw new NotFoundException('Message not found');
+      const conv = await sqlOne<{ lastSeq: number }>(
+        tx,
+        `SELECT last_seq AS "lastSeq" FROM conversations WHERE id = $1 FOR UPDATE`,
+        [target.conversationId],
+      );
+      const msg = await sqlOne<Message>(
+        tx,
+        `SELECT ${MESSAGE_COLUMNS} FROM messages WHERE id = $1 FOR UPDATE`,
+        [messageId],
+      );
+      if (!conv || !msg) throw new NotFoundException('Message not found');
+      if (msg.role !== MessageRole.Assistant) {
+        throw new ConflictException('Only assistant messages can be regenerated');
+      }
+      if (msg.seq !== conv.lastSeq) {
+        throw new ConflictException('Only the latest reply can be regenerated');
+      }
+      if (msg.status === MessageStatus.Pending) return { msg, requeued: false };
+      if (msg.status === MessageStatus.Failed) {
+        throw new ConflictException('Message failed: retry it instead');
+      }
+
+      const updated = await sqlOne<Message>(
+        tx,
+        `UPDATE messages SET status = '${MessageStatus.Pending}', content = '', error = NULL,
+                generation = generation + 1, updated_at = now()
+         WHERE id = $1 RETURNING ${MESSAGE_COLUMNS}`,
+        [msg.id],
+      );
+      if (!updated) throw new Error('UPDATE ... RETURNING returned no row');
+      await sql(tx, `UPDATE conversations SET updated_at = now() WHERE id = $1`, [
+        msg.conversationId,
+      ]);
+      await this.queue.enqueueInTx(tx, msg.conversationId);
+      return { msg: updated, requeued: true };
+    });
+
+    if (result.requeued) {
+      this.logger.log({
+        msg: 'reply regenerated by user',
         conversationId: result.msg.conversationId,
         messageId: result.msg.id,
       });

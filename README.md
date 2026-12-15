@@ -1,7 +1,25 @@
 # AI Conversation Platform
 
-A minimal chat platform: log in, create conversations, send messages and get AI replies.
-The focus is on correctness under concurrency and failure, not on features or UI.
+A chat platform: log in, create conversations, send messages and get AI replies.
+The backend focuses on correctness under concurrency and failure; the frontend ("Lumen")
+is a polished, animated chat UI.
+
+## UI features
+
+- Dark-first design with a light theme and a system option (sidebar toggle or Ctrl+K).
+- Collapsible sidebar with chats grouped by date, search, inline rename and delete
+  (confirmation dialog). On small screens it becomes a swipeable drawer.
+- New chat screen with suggested prompts; the conversation is created on the first send
+  and titled from that message.
+- Replies rendered as Markdown (GFM tables, lists) with Shiki-highlighted code blocks and
+  copy buttons. New replies are revealed with a typewriter effect.
+- Message actions: copy, regenerate (latest reply), thumbs up/down (kept in
+  localStorage), timestamps; failed replies show the error and a Retry button.
+- Command palette (Ctrl+K), shortcuts: Ctrl+Shift+O new chat, Ctrl+B sidebar, `/` focus
+  the input, Enter send, Shift+Enter new line.
+- "Demo modes" menu in the input to add the `[slow]`, `[fail-once]`, `[fail]` and
+  `[timeout]` directives.
+- Animations use Motion (`motion/react`) and respect the OS reduced-motion setting.
 
 | Service | Stack | Port | Role |
 |---|---|---|---|
@@ -136,10 +154,14 @@ resources return 404.
 |---|---|---|
 | POST | `/auth/login` | `{ email, password }` -> `{ accessToken, user }` |
 | GET | `/conversations` | Newest activity first |
-| POST | `/conversations` | `{ title? }` |
+| POST | `/conversations` | `{ title? }`. A conversation still titled "New conversation" is renamed from its first message |
+| GET | `/conversations/:id` | One conversation |
+| PATCH | `/conversations/:id` | `{ title }`: rename (does not change `updatedAt`) |
+| DELETE | `/conversations/:id` | 204. Deletes it with its messages; a queued AI job then finds nothing to do |
 | GET | `/conversations/:id/messages?afterSeq=&limit=` | Ordered by `seq` |
 | POST | `/conversations/:id/messages` | `{ clientMessageId: uuid, content }` -> `{ message, reply }`. 201 new, 200 replay, 409 key reused with other content |
 | POST | `/messages/:id/retry` | 202. Puts a failed assistant reply back to pending and enqueues one job for it (same message row, same AI `requestId`) |
+| POST | `/messages/:id/regenerate` | 202. New answer for the conversation's **latest** completed reply: same row back to pending, content cleared, `generation` bumped (the AI `requestId` becomes `<id>:<generation>`, so the AI cache does not return the old answer). 409 for an older reply or a failed one (use retry) |
 | GET | `/health` | DB check |
 
 ## Manual verification
@@ -179,4 +201,6 @@ replies completed. The UI A/B/C check also passed through the frontend container
 
 - **Claude Code** (AI coding assistant) helped write the code and the docs.
 - Libraries: NestJS, TypeORM + `pg`, pg-boss (Postgres job queue), `@nestjs/jwt`,
-  `bcryptjs`, `class-validator`, `zod` (config and the AI contract), Fastify, Next.js.
+  `bcryptjs`, `class-validator`, `zod` (config and the AI contract), Fastify, Next.js,
+  Tailwind CSS, Motion, Phosphor Icons, react-markdown + remark-gfm, Shiki, cmdk,
+  sonner, next-themes.

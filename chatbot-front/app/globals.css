@@ -1,40 +1,222 @@
 @import "tailwindcss";
 
-/* Plain, minimal styling. */
-body {
-  font-family: system-ui, sans-serif;
-  background: #f6f6f7;
-  color: #1a1a1a;
-}
-.container { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
-h1 { font-size: 1.4rem; font-weight: 600; margin-bottom: 16px; }
-a { color: #2457d6; }
-button {
-  padding: 6px 14px; border-radius: 6px; border: 1px solid #2457d6;
-  background: #2457d6; color: white; cursor: pointer;
-}
-button.secondary { background: white; color: #2457d6; }
-button:disabled { opacity: 0.5; cursor: default; }
-input, textarea {
-  padding: 8px; border: 1px solid #ccc; border-radius: 6px; background: white; width: 100%;
-}
-.row { display: flex; gap: 8px; align-items: center; }
-.stack { display: flex; flex-direction: column; gap: 10px; }
-.error { color: #b42318; font-size: 0.9rem; }
-.muted { color: #777; font-size: 0.85rem; }
-.card { background: white; border: 1px solid #e3e3e3; border-radius: 8px; padding: 12px 14px; }
-.list a { display: block; text-decoration: none; color: inherit; }
-.list a:hover .card { border-color: #2457d6; }
+@custom-variant dark (&:where(.dark, .dark *));
 
-.messages { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-.msg { max-width: 85%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; }
-.msg.user { align-self: flex-end; background: #2457d6; color: white; }
-.msg.assistant { align-self: flex-start; background: white; border: 1px solid #e3e3e3; }
-.msg.failed { border-color: #f3b5ae; background: #fff5f4; }
-.msg .meta { font-size: 0.75rem; opacity: 0.7; margin-top: 4px; }
-.spinner {
-  display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
-  border: 2px solid #bbb; border-top-color: #2457d6; border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+/*
+ * Design tokens. Semantic names only; components never use raw hex.
+ * Light is the base, .dark overrides (dark is the default theme).
+ */
+:root {
+  --background: #fafafc;
+  --surface: #ffffff;
+  --surface-2: #f3f2f8;
+  --surface-3: #e9e7f2;
+  --foreground: #16151f;
+  --muted-foreground: #5b5a6e;
+  --subtle-foreground: #7a7990;
+  --border: rgb(22 21 40 / 0.09);
+  --border-strong: rgb(22 21 40 / 0.16);
+  --primary: #7c3aed;
+  --primary-foreground: #ffffff;
+  --primary-soft: rgb(124 58 237 / 0.1);
+  --accent: #0891b2;
+  --danger: #dc2626;
+  --danger-soft: rgb(220 38 38 / 0.08);
+  --success: #059669;
+  --ring: rgb(124 58 237 / 0.55);
+  --user-bubble-from: #7c3aed;
+  --user-bubble-to: #6d28d9;
+  --aurora-1: rgb(139 92 246 / 0.22);
+  --aurora-2: rgb(34 211 238 / 0.16);
+  --aurora-3: rgb(236 72 153 / 0.1);
+  --shadow-color: 250 30% 30%;
+  --glass: rgb(255 255 255 / 0.72);
+  color-scheme: light;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
+
+.dark {
+  --background: #09090d;
+  --surface: #111117;
+  --surface-2: #17171f;
+  --surface-3: #20202b;
+  --foreground: #ededf2;
+  --muted-foreground: #a1a1b5;
+  --subtle-foreground: #8a8aa0;
+  --border: rgb(255 255 255 / 0.07);
+  --border-strong: rgb(255 255 255 / 0.13);
+  --primary: #8b5cf6;
+  --primary-foreground: #ffffff;
+  --primary-soft: rgb(139 92 246 / 0.14);
+  --accent: #22d3ee;
+  --danger: #f87171;
+  --danger-soft: rgb(248 113 113 / 0.1);
+  --success: #34d399;
+  --ring: rgb(167 139 250 / 0.6);
+  --user-bubble-from: #7c3aed;
+  --user-bubble-to: #5b21b6;
+  --aurora-1: rgb(139 92 246 / 0.28);
+  --aurora-2: rgb(34 211 238 / 0.14);
+  --aurora-3: rgb(236 72 153 / 0.12);
+  --shadow-color: 250 40% 2%;
+  --glass: rgb(17 17 23 / 0.72);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted-foreground);
+  --color-subtle: var(--subtle-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-ring: var(--ring);
+  --color-glass: var(--glass);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
+  --shadow-soft: 0 1px 2px hsl(var(--shadow-color) / 0.06), 0 8px 24px -8px hsl(var(--shadow-color) / 0.18);
+  --shadow-float: 0 2px 6px hsl(var(--shadow-color) / 0.08), 0 24px 60px -12px hsl(var(--shadow-color) / 0.35);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--primary-soft);
+  }
+  button,
+  [role="button"],
+  a {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+}
+
+/* Thin, quiet scrollbars. */
+.scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* Gradient text for the hero greeting. */
+.text-gradient {
+  background: linear-gradient(110deg, var(--foreground) 20%, var(--primary) 55%, var(--accent) 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* "Thinking" label shimmer. */
+.shimmer-text {
+  background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--foreground) 50%, var(--muted-foreground) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.8s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* Slow aurora drift behind the hero and login. */
+.aurora-blob {
+  animation: aurora 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes aurora {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(4%, -3%, 0) scale(1.08); }
+  100% { transform: translate3d(-3%, 4%, 0) scale(0.96); }
+}
+
+/* Faint grain over the aurora so gradients do not band. */
+.noise::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ---- Markdown in assistant replies ---- */
+.prose-chat {
+  font-size: 0.95rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.prose-chat > * + * { margin-top: 0.85em; }
+.prose-chat h1, .prose-chat h2, .prose-chat h3, .prose-chat h4 {
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.4em;
+  letter-spacing: -0.01em;
+}
+.prose-chat h1 { font-size: 1.35rem; }
+.prose-chat h2 { font-size: 1.2rem; }
+.prose-chat h3 { font-size: 1.05rem; }
+.prose-chat > :first-child { margin-top: 0; }
+.prose-chat ul, .prose-chat ol { padding-left: 1.4em; }
+.prose-chat ul { list-style: disc; }
+.prose-chat ol { list-style: decimal; }
+.prose-chat li + li { margin-top: 0.3em; }
+.prose-chat li::marker { color: var(--subtle-foreground); }
+.prose-chat a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.prose-chat strong { font-weight: 600; }
+.prose-chat blockquote {
+  border-left: 3px solid var(--primary);
+  padding-left: 1em;
+  color: var(--muted-foreground);
+}
+.prose-chat :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.prose-chat table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+.prose-chat th, .prose-chat td { border: 1px solid var(--border-strong); padding: 0.45em 0.75em; text-align: left; }
+.prose-chat th { background: var(--surface-2); font-weight: 600; }
+.prose-chat hr { border: 0; border-top: 1px solid var(--border-strong); }
+
+/* Shiki dual themes: colors come from CSS vars set per token. */
+.shiki, .shiki span { color: var(--shiki-light); background-color: transparent !important; }
+.dark .shiki, .dark .shiki span { color: var(--shiki-dark); }
+.shiki { font-family: var(--font-mono); font-size: 0.84rem; line-height: 1.65; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob, .shimmer-text { animation: none; }
+}

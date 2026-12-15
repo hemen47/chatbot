@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { Message } from "./types";
 
@@ -22,13 +22,33 @@ export interface OutboxItem {
  * seq - 1). That returns the pending rows again (so their status updates
  * arrive) plus anything newer, and nothing older.
  */
-export function useConversation(conversationId: string) {
+export function useConversation(conversationId: string, onActivity?: () => void) {
   const [byId, setById] = useState<Map<string, Message>>(new Map());
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  // Replies seen pending in this session; when they complete, the UI reveals
+  // them with a typewriter effect (history loaded on open is shown as is).
+  const seenPending = useRef(new Set<string>());
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const activity = useRef(onActivity);
+  useEffect(() => {
+    activity.current = onActivity;
+  }, [onActivity]);
 
   const upsert = useCallback((incoming: Message[]) => {
     if (incoming.length === 0) return;
+    const justSettled: string[] = [];
+    for (const m of incoming) {
+      if (m.status === "pending") seenPending.current.add(m.id);
+      else if (seenPending.current.delete(m.id)) {
+        justSettled.push(m.id);
+      }
+    }
+    if (justSettled.length) {
+      setFresh((prev) => new Set([...prev, ...justSettled]));
+      activity.current?.();
+    }
     setById((prev) => {
       const next = new Map(prev);
       for (const m of incoming) next.set(m.id, m);
@@ -44,7 +64,16 @@ export function useConversation(conversationId: string) {
   const pollAfterSeq = pendingSeqs.length ? Math.min(...pendingSeqs) - 1 : null;
 
   useEffect(() => {
-    api.listMessages(conversationId).then(upsert, (e: Error) => setLoadError(e.message));
+    api.listMessages(conversationId).then(
+      (list) => {
+        upsert(list);
+        setLoaded(true);
+      },
+      (e: Error) => {
+        setLoadError(e.message);
+        setLoaded(true);
+      },
+    );
   }, [conversationId, upsert]);
 
   useEffect(() => {
@@ -65,6 +94,7 @@ export function useConversation(conversationId: string) {
       try {
         const { message, reply } = await api.sendMessage(conversationId, item.clientMessageId, item.content);
         upsert([message, reply]);
+        activity.current?.();
       } catch (e) {
         const error = e instanceof Error ? e.message : "Send failed";
         setOutbox((prev) =>
@@ -93,5 +123,23 @@ export function useConversation(conversationId: string) {
     [upsert],
   );
 
-  return { messages, outbox, loadError, send, resend: deliver, retryReply };
+  const regenerateReply = useCallback(
+    async (messageId: string) => {
+      const updated = await api.regenerateReply(messageId);
+      upsert([updated]);
+    },
+    [upsert],
+  );
+
+  return {
+    messages,
+    outbox,
+    loadError,
+    loaded,
+    fresh,
+    send,
+    resend: deliver,
+    retryReply,
+    regenerateReply,
+  };
 }

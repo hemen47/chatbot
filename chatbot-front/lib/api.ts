@@ -91,6 +91,21 @@ export const api = {
     }
   },
 
+  getConversation: (id: string) => request<Conversation>(`/conversations/${id}`),
+
+  renameConversation: (id: string, title: string) =>
+    request<Conversation>(`/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+
+  deleteConversation: (id: string) =>
+    request<null>(`/conversations/${id}`, { method: "DELETE" }),
+
   retryReply: (messageId: string) =>
     request<Message>(`/messages/${messageId}/retry`, { method: "POST" }),
+
+  /** New answer for the latest completed reply (same row, new generation). */
+  regenerateReply: (messageId: string) =>
+    request<Message>(`/messages/${messageId}/regenerate`, { method: "POST" }),
 };

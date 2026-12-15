@@ -22,7 +22,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | `chatbot-front` (Next.js) | Login, conversation list, chat view. Generates `clientMessageId`, shows messages optimistically, polls while replies are pending, renders by `seq`. |
-| `chatbot-back` API (NestJS) | JWT auth, ownership checks, accepting messages (ordering + idempotency), the retry endpoint. Never calls the AI in the request path. |
+| `chatbot-back` API (NestJS) | JWT auth, ownership checks, accepting messages (ordering + idempotency), the retry and regenerate endpoints, rename/delete of conversations. Never calls the AI in the request path. |
 | `chatbot-back` worker | Same process, separate concern (`src/worker`). pg-boss delivers jobs to it; it picks the next pending reply, builds the context, calls the AI service and writes the result. Can be disabled per instance (`WORKER_ENABLED`). |
 | pg-boss (library) | The job queue, stored in Postgres (schema `pgboss`). Delivery with `SKIP LOCKED`, per-conversation FIFO, retries with backoff, expiry of jobs whose worker died, dead-letter queue. |
 | `chatbot-ai` (Fastify) | Separate process behind an HTTP contract. Providers: deterministic `mock` and `openrouter`. Simulates slow/failing behaviour. Caches results per `requestId`. |
@@ -93,7 +93,8 @@ erDiagram
           text status
           uuid client_message_id
           uuid reply_to_message_id FK
-          text error }
+          text error
+          int generation "bumped by regenerate" }
   PGBOSS_JOB { uuid id PK
           text name "ai-reply | ai-reply-dead"
           text singleton_key "conversation id"
@@ -223,7 +224,7 @@ always gap-free, and matches what the user sees after each send returns.
 | DB | The insert uses `ON CONFLICT (conversation_id, client_message_id) DO NOTHING`. A concurrent duplicate waits on the row lock, then hits the conflict. Its transaction rolls back (seq bump and pg-boss job included) and it returns the winner's exchange. Result: exactly one user message, one placeholder and one job. |
 | Reply | `UNIQUE (reply_to_message_id)` + the placeholder is created once, at send time. Completing or failing it is `UPDATE ... WHERE status = 'pending'`, so a late or duplicate completion changes nothing. This is the guarantee; it does not depend on the queue. |
 | Queue | pg-boss settles a job only for the attempt that fetched it. A worker whose job expired and was handed to another worker cannot complete it. Its AI call is also cancelled through the job's abort signal. |
-| AI service | `requestId` = assistant message id, the same for every attempt and every manual retry. Completed results are cached per `requestId` (TTL), and concurrent identical requests share one generation. This is a **best-effort optimisation** (memory only, one instance, lost on restart). The guarantee is the database's. |
+| AI service | `requestId` = assistant message id, the same for every attempt and every manual retry. After a user **regenerate** (latest completed reply only; it locks the conversation row like a send, then puts the same row back to `pending` and enqueues one job in that transaction), `messages.generation` is bumped and the `requestId` becomes `<id>:<generation>`, so the cache does not return the previous answer. Completed results are cached per `requestId` (TTL), and concurrent identical requests share one generation. This is a **best-effort optimisation** (memory only, one instance, lost on restart). The guarantee is the database's. |
 
 ## 6. AI failures
 
